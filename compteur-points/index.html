@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Points">
+<meta name="theme-color" content="#000000">
+<title>Compteur de points</title>
+<style>
+:root{--mut:#8e8e93;--line:#2c2c2e;--card:#121212}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+#app{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px)}
+h1{font-size:30px;font-weight:800;letter-spacing:-.6px;margin:4px 0}
+h2{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:24px 0 10px}
+.label{font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+button{font:inherit;-webkit-appearance:none}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:700;background:#fff;color:#000;margin-top:10px;cursor:pointer}
+.btn.ghost{background:transparent;color:#fff;border:1px solid var(--line)}
+.btn.sm{display:inline-block;width:auto;padding:8px 12px;font-size:14px;margin-top:0;border-radius:10px}
+.btn:disabled{opacity:.3}
+.row{display:flex;gap:8px;align-items:center}
+.row .btn{margin-top:0}
+.grow{flex:1;min-width:0}
+input{width:100%;background:var(--card);border:1px solid var(--line);color:#fff;border-radius:12px;padding:13px;font-size:17px;font-family:inherit}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg .btn{margin-top:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:10px}
+.bar{height:4px;background:#222;border-radius:2px;margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%}
+.rank{width:20px;color:var(--mut);font-weight:700;font-variant-numeric:tabular-nums}
+.name{font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pts{margin-left:auto;font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+.banner{border:1px solid #fff;border-radius:18px;padding:16px;text-align:center;margin:14px 0;font-size:17px;font-weight:600}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.tab{flex:none;border:1px solid var(--line);background:var(--card);color:#fff;border-radius:999px;padding:9px 14px;font-size:15px;font-weight:600;white-space:nowrap}
+.chips{min-height:44px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:38px;padding:0 10px;border-radius:10px;background:#fff;color:#000;font-weight:800;font-size:17px}
+.chip.bad{background:#ff3b30;color:#fff}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.key,.mod{border-radius:14px;border:1px solid var(--line);background:var(--card);color:#fff;font-weight:800;cursor:pointer}
+.key{aspect-ratio:1;font-size:21px}
+.mod{padding:16px 0;font-size:18px}
+.key:active,.mod:active,.key.on,.mod.on{background:#fff;color:#000}
+.result{margin:16px 0;padding:14px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:17px;text-align:center;min-height:56px;display:flex;align-items:center;justify-content:center}
+.bad{color:#ff3b30}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mut);font-weight:600}
+td:first-child,th:first-child{text-align:left;color:var(--mut)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const COLORS=['#ff5f57','#ffbd2e','#f9f871','#3ddc84','#38bdf8','#818cf8','#c084fc','#f472b6'];
+const KEY='compteur-points-v1';
+const $app=document.getElementById('app');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function load(){try{return JSON.parse(localStorage.getItem(KEY));}catch(e){return null;}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+
+let S=load()||{game:'flip7',target:200,players:[],rounds:[]};
+let draft={game:'flip7',target:200,names:['','']};
+let round=null; // {i, d:[{nums:[],mods:[],x2:false,pts:''}]}
+
+// Score Flip 7 d'un joueur pour un tour
+function flipScore(d){
+  const counts={};
+  d.nums.forEach(n=>counts[n]=(counts[n]||0)+1);
+  const dup=Object.keys(counts).filter(n=>counts[n]>1).map(Number);
+  if(dup.length) return {bust:true,dup,score:0,seven:false};
+  const base=d.nums.reduce((a,b)=>a+b,0)*(d.x2?2:1); // x2 ne double que les cartes numériques
+  const bonus=d.mods.reduce((a,b)=>a+b,0);
+  const seven=d.nums.length>=7;                       // Flip 7 : 7 cartes différentes
+  return {bust:false,dup:[],score:base+bonus+(seven?15:0),seven};
+}
+
+const totals=()=>S.players.map((_,i)=>S.rounds.reduce((a,r)=>a+(r[i]||0),0));
+
+function render(){
+  if(!S.players.length) return setup();
+  if(round) return roundView();
+  return game();
+}
+
+function setup(){
+  $app.innerHTML=`
+  <h1>Nouvelle partie</h1>
+  <p class="label" style="margin-top:4px">Compteur de points</p>
+  <h2>Jeu</h2>
+  <div class="seg">
+    <button class="btn ${draft.game==='flip7'?'':'ghost'}" data-a="game" data-v="flip7">Flip 7</button>
+    <button class="btn ${draft.game==='libre'?'':'ghost'}" data-a="game" data-v="libre">Points libres</button>
+  </div>
+  <h2>Objectif de fin de partie</h2>
+  <input id="target" type="number" inputmode="numeric" value="${draft.target}">
+  <h2>Joueurs</h2>
+  ${draft.names.map((n,i)=>`
+    <div class="row" style="margin-bottom:8px">
+      <span class="dot" style="background:${COLORS[i]}"></span>
+      <input class="grow" data-name="${i}" value="${esc(n)}" placeholder="Joueur ${i+1}" maxlength="16">
+      ${draft.names.length>2?`<button class="btn ghost sm" data-a="del" data-v="${i}">✕</button>`:''}
+    </div>`).join('')}
+  <button class="btn ghost" data-a="add" ${draft.names.length>=8?'disabled':''}>+ Ajouter un joueur</button>
+  <button class="btn" data-a="start">Commencer la partie</button>`;
+}
+
+function historyHTML(){
+  return `<h2>Historique</h2><div class="wrap"><table>
+    <tr><th>Tour</th>${S.players.map(p=>`<th style="color:${p.color}">${esc(p.name)}</th>`).join('')}</tr>
+    ${S.rounds.map((r,k)=>`<tr><td>${k+1}</td>${r.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}
+  </table></div>`;
+}
+
+function game(){
+  const t=totals();
+  const top=Math.max(...t);
+  const winners=S.players.map((_,i)=>i).filter(i=>t[i]===top);
+  const over=S.rounds.length>0 && top>=S.target && winners.length===1;
+  const order=S.players.map((_,i)=>i).sort((a,b)=>t[b]-t[a]);
+  const banner=over
+    ? `<div class="banner">${esc(S.players[winners[0]].name)} gagne avec ${top} points</div>`
+    : (S.rounds.length>0 && top>=S.target
+        ? `<div class="banner">Égalité en tête : un tour de plus</div>` : '');
+
+  $app.innerHTML=`
+  <div class="label">${S.game==='flip7'?'Flip 7':'Points libres'} · objectif ${S.target}</div>
+  <h1>${over?'Fin de partie':'Tour '+(S.rounds.length+1)}</h1>
+  ${banner}
+  ${order.map((i,k)=>{
+    const p=S.players[i];
+    const pct=Math.max(0,Math.min(100,t[i]/S.target*100));
+    return `<div class="card">
+      <div class="row">
+        <span class="rank">${k+1}</span>
+        <span class="dot" style="background:${p.color}"></span>
+        <span class="name">${esc(p.name)}</span>
+        <span class="pts" style="color:${p.color}">${t[i]}</span>
+      </div>
+      <div class="bar"><i style="width:${pct}%;background:${p.color}"></i></div>
+    </div>`;}).join('')}
+  ${over?'':`<button class="btn" data-a="newround">+ Ajouter le tour ${S.rounds.length+1}</button>`}
+  <button class="btn ghost" data-a="undo" ${S.rounds.length?'':'disabled'}>Annuler le dernier tour</button>
+  ${S.rounds.length?historyHTML():''}
+  <button class="btn ghost" data-a="reset">Nouvelle partie</button>`;
+}
+
+function resultHTML(d,r){
+  if(!d.nums.length && !d.mods.length && !d.x2) return '<span class="label">Saisissez les cartes</span>';
+  if(r.bust) return `<span class="bad">Doublon (${r.dup.join(', ')}) : éliminé, 0 point</span>`;
+  return `<b style="font-size:26px">${r.score}</b>&nbsp;pts${r.seven?' · Flip 7 ! +15 (tour terminé)':''}`;
+}
+
+function roundView(){
+  let body='';
+  if(S.game==='flip7'){
+    const i=round.i, cur=round.d[i], r=flipScore(cur);
+    body=`
+    <div class="tabs">${S.players.map((q,k)=>{
+      const sc=flipScore(round.d[k]).score, on=k===i;
+      return `<button class="tab" data-a="sel" data-v="${k}" style="${on?`background:${q.color};border-color:${q.color};color:#000`:''}">${esc(q.name)} · ${sc}</button>`;
+    }).join('')}</div>
+    <h2>Cartes numériques</h2>
+    <div class="chips">${cur.nums.length
+      ? cur.nums.map(n=>`<span class="chip ${r.dup.includes(n)?'bad':''}">${n}</span>`).join('')
+      : '<span class="label">Aucune carte</span>'}</div>
+    <div class="grid4" style="margin-top:10px">${[...Array(13).keys()].map(n=>`<button class="key" data-a="num" data-v="${n}">${n}</button>`).join('')}</div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost sm" data-a="unum" ${cur.nums.length?'':'disabled'}>⌫ Retirer la dernière carte</button></div>
+    <h2>Bonus</h2>
+    <div class="grid3">
+      ${[2,4,6,8,10].map(m=>`<button class="mod ${cur.mods.includes(m)?'on':''}" data-a="mod" data-v="${m}">+${m}</button>`).join('')}
+      <button class="mod ${cur.x2?'on':''}" data-a="x2">×2</button>
+    </div>
+    <div class="result">${resultHTML(cur,r)}</div>
+    <div class="row">
+      <button class="btn ghost" data-a="prev" ${i===0?'disabled':''}>← Précédent</button>
+      <button class="btn" data-a="next" ${i===S.players.length-1?'disabled':''}>Suivant →</button>
+    </div>`;
+  } else {
+    body=`<h2>Points du tour</h2>${S.players.map((p,i)=>`
+      <div class="card row">
+        <span class="dot" style="background:${p.color}"></span>
+        <span class="name grow">${esc(p.name)}</span>
+        <input data-pts="${i}" type="number" inputmode="numeric" value="${esc(round.d[i].pts)}" style="width:120px;text-align:right">
+      </div>`).join('')}`;
+  }
+  $app.innerHTML=`
+  <div class="row"><h1 class="grow">Tour ${S.rounds.length+1}</h1><button class="btn ghost sm" data-a="cancel">Annuler</button></div>
+  ${body}
+  <button class="btn" data-a="validate">Valider le tour</button>`;
+}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-a]');
+  if(!el||el.disabled) return;
+  const a=el.dataset.a, v=el.dataset.v;
+  const cur=round&&round.d[round.i];
+  switch(a){
+    case 'game': draft.game=v; setup(); break;
+    case 'add': draft.names.push(''); setup(); break;
+    case 'del': draft.names.splice(+v,1); setup(); break;
+    case 'start':
+      S={game:draft.game,target:Math.max(1,draft.target||200),
+         players:draft.names.map((n,i)=>({name:n.trim()||`Joueur ${i+1}`,color:COLORS[i]})),
+         rounds:[]};
+      save(); render(); break;
+    case 'newround':
+      round={i:0,d:S.players.map(()=>({nums:[],mods:[],x2:false,pts:''}))}; render(); break;
+    case 'cancel': round=null; render(); break;
+    case 'undo': S.rounds.pop(); save(); render(); break;
+    case 'reset':
+      if(confirm('Terminer cette partie ?')){
+        S={game:S.game,target:S.target,players:[],rounds:[]}; save(); render();
+      } break;
+    case 'sel': round.i=+v; render(); break;
+    case 'num': cur.nums.push(+v); render(); break;
+    case 'unum': cur.nums.pop(); render(); break;
+    case 'mod': { const m=+v; cur.mods=cur.mods.includes(m)?cur.mods.filter(x=>x!==m):[...cur.mods,m]; render(); break; }
+    case 'x2': cur.x2=!cur.x2; render(); break;
+    case 'prev': round.i--; render(); break;
+    case 'next': round.i++; render(); break;
+    case 'validate': {
+      const scores=S.players.map((_,i)=>S.game==='flip7'
+        ? flipScore(round.d[i]).score
+        : (parseFloat(round.d[i].pts)||0));
+      S.rounds.push(scores); round=null; save(); render(); break;
+    }
+  }
+});
+
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset.name!==undefined) draft.names[+t.dataset.name]=t.value;
+  else if(t.id==='target') draft.target=parseInt(t.value)||200;
+  else if(t.dataset.pts!==undefined && round) round.d[+t.dataset.pts].pts=t.value;
+});
+
+render();
+</script>
+</body>
+</html>
